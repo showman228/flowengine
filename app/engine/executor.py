@@ -1,0 +1,1 @@
+# локальный запуск через asyncio.create_task
