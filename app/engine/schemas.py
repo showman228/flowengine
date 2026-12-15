@@ -24,7 +24,7 @@ class TaskRun(BaseModel):
     resolved_config: dict[str, Any] = Field(default_factory=dict)
     output: Any = None
     error: str | None = None
-    started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    started_at: datetime | None = None
     finished_at: datetime | None = None
 
 class WorkflowDef(BaseModel):
