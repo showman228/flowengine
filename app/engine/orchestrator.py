@@ -24,11 +24,10 @@ class Orchestrator:
             }
         )
 
+        running: dict[asyncio.Task[None], str] = {}
         try: 
             while True:
                 ready = dag.get_ready_tasks(workflow_run.task_runs)
-
-                running: dict[asyncio.Task[None], str] = {}
 
                 for task_id in ready:
                     task = dag.tasks[task_id]
