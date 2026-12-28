@@ -12,6 +12,7 @@ class Context:
     def get_output(self, task_id: str) -> Any:
         return self.store[task_id]
 
+    # добираемся до полследнего элемента: {{ task.user.output.name }} -> нужно добраться до name
     def get(self, path: str) -> Any:
         parts = path.split(".")
         if (

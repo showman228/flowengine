@@ -21,14 +21,11 @@ class Orchestrator:
         workflow_run = WorkflowRun(
             workflow_name=workflow.name,
             status=RunStatus.RUNNING,
-            task_runs={
-                task.id: TaskRun(task_id=task.id)
-                for task in workflow.tasks
-            }
+            task_runs={task.id: TaskRun(task_id=task.id) for task in workflow.tasks},
         )
 
         running: dict[asyncio.Task[None], str] = {}
-        try: 
+        try:
             while True:
                 ready = dag.get_ready_tasks(workflow_run.task_runs)
 
@@ -61,7 +58,7 @@ class Orchestrator:
                     task_run = workflow_run.task_runs[task_id]
 
                     if task_run.status == RunStatus.SUCCESS:
-                        context.set_output(task.id, task_run.output)
+                        context.set_output(task_id, task_run.output)
                     elif task_run.status == RunStatus.FAILED:
                         self._skip_dependents(
                             task_id,
@@ -82,18 +79,15 @@ class Orchestrator:
             for task_run in workflow_run.task_runs.values()
         )
 
-        workflow_run.status = (
-            RunStatus.FAILED
-            if has_failed
-            else RunStatus.SUCCESS
-        )
+        workflow_run.status = RunStatus.FAILED if has_failed else RunStatus.SUCCESS
 
         workflow_run.finished_at = datetime.now(UTC)
 
         return workflow_run
 
-
-    async def _execute_task(self, task: TaskDef, task_run: TaskRun, resolver: Resolver) -> None:
+    async def _execute_task(
+        self, task: TaskDef, task_run: TaskRun, resolver: Resolver
+    ) -> None:
         # Метод управляет жизныненными циклами
         try:
             task_run.resolved_config = resolver.resolve_config(task)
@@ -115,7 +109,9 @@ class Orchestrator:
         finally:
             task_run.finished_at = datetime.now(UTC)
 
-    def _skip_dependents(self, task_id: str, dag: Dag, workflow_run: WorkflowRun) -> None:
+    def _skip_dependents(
+        self, task_id: str, dag: Dag, workflow_run: WorkflowRun
+    ) -> None:
 
         queue = deque(dag.dependents[task_id])
 
