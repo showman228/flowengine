@@ -1,11 +1,12 @@
 # будем спрашивать у dag.py какие задачи готовы к запуску после валидации графа
 import asyncio
 from collections import deque
-from copy import deepcopy
 from datetime import datetime, UTC
 from app.engine.schemas import TaskDef, TaskRun, WorkflowDef, WorkflowRun, RunStatus
 from app.engine.dag import Dag
 from app.engine.executor import Executor
+from app.engine.resolver import Resolver
+from app.engine.context import Context
 
 class Orchestrator:
     def __init__(self, executor: Executor) -> None:
@@ -14,6 +15,8 @@ class Orchestrator:
     async def run(self, workflow: WorkflowDef) -> WorkflowRun:
         # основной цикл для запуска задач
         dag = Dag(workflow)
+        context = Context()
+        resolver = Resolver(context)
 
         workflow_run = WorkflowRun(
             workflow_name=workflow.name,
@@ -37,7 +40,7 @@ class Orchestrator:
                     task_run.started_at = datetime.now(UTC)
 
                     future = asyncio.create_task(
-                        self._execute_task(task, task_run)
+                        self._execute_task(task, task_run, resolver),
                     )
 
                     running[future] = task_id
@@ -57,7 +60,9 @@ class Orchestrator:
 
                     task_run = workflow_run.task_runs[task_id]
 
-                    if task_run.status == RunStatus.FAILED:
+                    if task_run.status == RunStatus.SUCCESS:
+                        context.set_output(task.id, task_run.output)
+                    elif task_run.status == RunStatus.FAILED:
                         self._skip_dependents(
                             task_id,
                             dag,
@@ -88,10 +93,10 @@ class Orchestrator:
         return workflow_run
 
 
-    async def _execute_task(self, task: TaskDef, task_run: TaskRun) -> None:
+    async def _execute_task(self, task: TaskDef, task_run: TaskRun, resolver: Resolver) -> None:
         # Метод управляет жизныненными циклами
         try:
-            task_run.resolved_config = deepcopy(task.config)
+            task_run.resolved_config = resolver.resolve_config(task)
 
             task_run.output = await self.executor.execute(
                 task,
