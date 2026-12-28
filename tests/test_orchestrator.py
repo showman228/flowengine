@@ -189,4 +189,167 @@ async def test_independent_branches(orchestrator: Orchestrator):
     assert statuses["F"] == RunStatus.SUCCESS
 
 
+@pytest.mark.asyncio
+async def test_data_passing_between_tasks(
+        orchestrator: Orchestrator
+) -> None:
+    workflow = WorkflowDef(
+        name="data_passing",
+        tasks=[
+            TaskDef(
+                id="fetch_user",
+                type="echo",
+                config={"name": "Alex", "age": 25},
+                depends_on=[]
+            ),
+            TaskDef(
+                id="build_greeting",
+                type="echo",
+                config={
+                    "age": "{{ tasks.fetch_user.output.age }}",
+                    "text": "Привет, {{ tasks.fetch_user.output.name }}",
+                },
+                depends_on=["fetch_user"],
+            ),
+        ],
+    )
+
+    workflow_run = await orchestrator.run(workflow)
+
+    assert workflow_run.status == RunStatus.SUCCESS
+
+    greeting_run = workflow_run.task_runs["build_greeting"]
+
+    assert greeting_run.status == RunStatus.SUCCESS
+    assert greeting_run.resolved_config == {
+        "age": 25,
+        "text": "Привет, Alex",
+    }
+    assert type(greeting_run.resolved_config["age"]) is int
+    assert greeting_run.output == {
+        "age": 25,
+        "text": "Привет, Alex",
+    }
+
+@pytest.mark.asyncio
+async def test_parallel_branches_merge_outputs(
+        orchestrator: Orchestrator
+) -> None:
+    workflow = WorkflowDef(
+        name="diamond_merge",
+        tasks=[
+            TaskDef(
+                id="fetch_user",
+                type="echo",
+                config={"name": "Alex"},
+                depends_on=[],
+            ),
+            TaskDef(
+                id="fetch_order",
+                type="echo",
+                config={"total": 1500},
+                depends_on=[],
+            ),
+            TaskDef(
+                id="merge_summary",
+                type="echo",
+                config={
+                    "summary": "{{ tasks.fetch_user.output.name }}: {{ tasks.fetch_order.output.total }}",
+                    "total": "{{ tasks.fetch_order.output.total }}",
+                },
+                depends_on=["fetch_user", "fetch_order"],
+            ),
+        ],
+    )
+
+    workflow_run = await orchestrator.run(workflow)
+
+    assert workflow_run.status == RunStatus.SUCCESS
+
+    summary_run = workflow_run.task_runs["merge_summary"]
+
+    assert summary_run.status == RunStatus.SUCCESS
+    assert summary_run.resolved_config == {
+        "summary": "Alex: 1500",
+        "total": 1500,
+    }
+
+@pytest.mark.asyncio
+async def test_resolver_error_fails_task_and_skips_dependents(
+        orchestrator: Orchestrator
+) -> None:
+
+    workflow = WorkflowDef(
+        name="resolver_error",
+        tasks=[
+            TaskDef(
+                id="fetch_user",
+                type="echo",
+                config={"name": "Alex"},
+                depends_on=[],
+            ),
+            TaskDef(
+                id="bad_template",
+                type="echo",
+                config={"email": "{{ tasks.fetch_user.output.missing }}"},
+                depends_on=["fetch_user"],
+            ),
+            TaskDef(
+                id="after_bad",
+                type="echo",
+                config={"message": "done"},
+                depends_on=["bad_template"],
+            ),
+        ],
+    )
+
+    workflow_run = await orchestrator.run(workflow)
+
+    assert workflow_run.status == RunStatus.FAILED
+    assert workflow_run.task_runs["fetch_user"].status == RunStatus.SUCCESS
+
+    failed_run = workflow_run.task_runs["bad_template"]
+
+    assert failed_run.status == RunStatus.FAILED
+    assert failed_run.error is not None
+    assert "missing" in failed_run.error
+
+    skipped_run = workflow_run.task_runs["after_bad"]
+    assert skipped_run.status == RunStatus.SKIPPED
+
+
+
+@pytest.mark.asyncio
+async def test_context_is_isolated_between_runs(
+    orchestrator: Orchestrator
+) -> None:
+    first_workflow = WorkflowDef(
+        name="first_run",
+        tasks=[
+            TaskDef(
+                id="fetch_user",
+                type="echo",
+                config={"name": "Alex"},
+                depends_on=[],
+            ),
+        ],
+    )
+    second_workflow = WorkflowDef(
+        name="second_run",
+        tasks=[
+            TaskDef(
+                id="read_stale_context",
+                type="echo",
+                config={"name": "{{ tasks.fetch_user.output.name }}"},
+                depends_on=[],
+            ),
+        ],
+    )
+
+    first_workflow_run = await orchestrator.run(first_workflow)
+    second_workflow_run = await orchestrator.run(second_workflow)
+
+    assert first_workflow_run.status == RunStatus.SUCCESS
+    assert second_workflow_run.status == RunStatus.FAILED
+    assert second_workflow_run.task_runs["read_stale_context"].status == RunStatus.FAILED
 
