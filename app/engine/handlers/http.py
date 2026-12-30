@@ -7,15 +7,14 @@ class HTTPHandlerError(RuntimeError):
 
 class HTTPHandler(BaseHandler):
     def __init__(
-            self, transport: httpx.AsyncBaseTransport
+            self, transport: httpx.AsyncBaseTransport | None = None
         ) -> None:
         self.transport = transport
     
-    async def execute(self, config: dict[str, str]) -> dict[str, Any]:
+    async def execute(self, config: dict[str, Any]) -> dict[str, Any]:
         request_url, request_method = self._extract_required_fields(config)
         request_headers = config.get("headers")
         # может выпасть None
-        request_body = config.get("body")
         request_json = config.get("json")
         query_params = config.get("params")
 
@@ -56,7 +55,7 @@ class HTTPHandler(BaseHandler):
         if not isinstance(raw_url, str) or not raw_url.strip():
             raise ValueError("В config HTTPHandler обязательно непустое строковое поле 'url'")
 
-        return raw_url.strip().upper(), raw_method.strip().upper()
+        return raw_url.strip(), raw_method.strip().upper()
 
     def _validate_response_status(
             self, response: httpx.Response
